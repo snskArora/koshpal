@@ -1,6 +1,10 @@
 package web
 
 import (
+	"slices"
+	"strconv"
+	"time"
+
 	"github.com/snskArora/koshpal/internal/access"
 	"github.com/snskArora/koshpal/internal/auth"
 	"github.com/snskArora/koshpal/internal/store"
@@ -22,6 +26,10 @@ templ layout(title string, u *auth.User) {
 					<form method="post" action="/logout">
 						<a href="/new">New kosh</a>
 						<a href={ templ.SafeURL("/" + u.Name) }>{ u.Name }</a>
+						<a href="/settings">Settings</a>
+						if u.SiteAdmin {
+							<a href="/admin">Admin</a>
+						}
 						<button>Sign out</button>
 					</form>
 				} else {
@@ -35,8 +43,18 @@ templ layout(title string, u *auth.User) {
 	</html>
 }
 
-templ homePage(u *auth.User, list []store.KoshSummary) {
+templ homePage(u *auth.User, list []store.KoshSummary, offers []store.Transfer) {
 	@layout("koshpal", u) {
+		for _, t := range offers {
+			<form method="post" action="/settings/transfers" class="row notice">
+				<span><strong>{ t.OwnerName }/{ t.Name }</strong> is offered to you. If you accept, you become its owner.</span>
+				<input type="hidden" name="kosh" value={ t.KoshID.String() }/>
+				<span>
+					<button name="answer" value="accept" class="primary">Accept</button>
+					<button name="answer" value="decline">Decline</button>
+				</span>
+			</form>
+		}
 		if u == nil {
 			<h1>Public koshes</h1>
 		} else {
@@ -121,7 +139,7 @@ templ koshPage(u *auth.User, k store.Kosh) {
 	}
 }
 
-templ settingsPage(u *auth.User, k store.Kosh, members []store.Member, problemText string) {
+templ settingsPage(u *auth.User, k store.Kosh, members []store.Member, pending, problemText string) {
 	@layout("Settings · "+k.OwnerName+"/"+k.Name, u) {
 		@koshTitle(k)
 		@problem(problemText)
@@ -131,6 +149,12 @@ templ settingsPage(u *auth.User, k store.Kosh, members []store.Member, problemTe
 			@visibilityChoice(k.Private)
 			<button>Save</button>
 		</form>
+		<h2>Name</h2>
+		<form method="post" action={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/rename") } class="row start">
+			<label>Name <input name="name" value={ k.Name } required maxlength="100" autocomplete="off"/></label>
+			<button>Rename</button>
+		</form>
+		<p class="muted">Old links keep working until { k.OwnerName } uses the old name again.</p>
 		<h2>Members</h2>
 		<ul class="list">
 			<li>{ k.OwnerName } <span class="tag">owner</span></li>
@@ -144,7 +168,7 @@ templ settingsPage(u *auth.User, k store.Kosh, members []store.Member, problemTe
 				</li>
 			}
 		</ul>
-		<form method="post" action={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/members") } class="row">
+		<form method="post" action={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/members") } class="row start">
 			<label>Username <input name="username" required autocomplete="off"/></label>
 			<label>
 				Role
@@ -156,11 +180,147 @@ templ settingsPage(u *auth.User, k store.Kosh, members []store.Member, problemTe
 			</label>
 			<button>Add or change</button>
 		</form>
-		<h2>Delete</h2>
-		<form method="post" action={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/delete") } class="stack">
-			<label><span>This cannot be undone. Type <strong>{ k.OwnerName }/{ k.Name }</strong> to confirm.</span> <input name="confirm" required autocomplete="off"/></label>
+		<h2>Transfer or delete</h2>
+		if pending != "" {
+			<form method="post" action={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/transfer/cancel") } class="row start">
+				<span>Offered to { pending }, who has not answered yet.</span>
+				<button>Cancel the transfer</button>
+			</form>
+		}
+		<p class="row start">
+			<a class="button" href={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/transfer") }>Transfer to someone else</a>
+			<a class="button danger" href={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/delete") }>Delete this kosh</a>
+		</p>
+	}
+}
+
+templ transferPage(u *auth.User, k store.Kosh, problemText string) {
+	@layout("Transfer · "+k.OwnerName+"/"+k.Name, u) {
+		@koshTitle(k)
+		<h2>Transfer</h2>
+		@problem(problemText)
+		<p>The new owner has to accept. { k.OwnerName } then stays on as a writer, and old links redirect.</p>
+		<form method="post" class="stack">
+			<label>Username of the new owner <input name="username" required autocomplete="off"/></label>
+			<button>Offer the kosh</button>
+		</form>
+	}
+}
+
+templ deletePage(u *auth.User, full, action, problemText string) {
+	@layout("Delete · "+full, u) {
+		<h1>Delete { full }</h1>
+		@problem(problemText)
+		<form method="post" action={ templ.SafeURL(action) } class="stack">
+			<label><span>This cannot be undone. Type <strong>{ full }</strong> to confirm.</span> <input name="confirm" required autocomplete="off"/></label>
 			<button class="danger">Delete this kosh</button>
 		</form>
+	}
+}
+
+templ adminPage(u *auth.User, list []store.KoshSummary) {
+	@layout("Admin · koshpal", u) {
+		<h1>All koshes</h1>
+		<ul class="list">
+			for _, k := range list {
+				<li class="row">
+					<span>{ k.OwnerName }/<strong>{ k.Name }</strong> <span class="tag">{ visibility(k.Private) }</span></span>
+					<a class="button danger" href={ templ.SafeURL("/admin/delete/" + k.ID.String()) }>Delete</a>
+				</li>
+			}
+		</ul>
+	}
+}
+
+func day(t time.Time) string { return t.UTC().Format("2 Jan 2006") }
+
+templ credential(id, action, title, detail string) {
+	<li>
+		<form method="post" action={ templ.SafeURL(action) } class="row">
+			<span>
+				<strong>{ title }</strong>
+				<span class="muted block">{ detail }</span>
+			</span>
+			<input type="hidden" name="id" value={ id }/>
+			<button>Remove</button>
+		</form>
+	</li>
+}
+
+templ accountPage(u *auth.User, keys []store.SSHKey, tokens []store.Token) {
+	@layout("Settings · koshpal", u) {
+		<h1>Settings</h1>
+		<h2>SSH keys</h2>
+		if len(keys) > 0 {
+			<ul class="list">
+				for _, k := range keys {
+					@credential(k.ID.String(), "/settings/keys/remove", k.Title, accessName(k.ReadOnly)+", added "+day(k.CreatedAt)+", "+k.Fingerprint)
+				}
+			</ul>
+		}
+		<p><a class="button" href="/settings/keys">Add an SSH key</a></p>
+		<h2>Access tokens</h2>
+		if len(tokens) > 0 {
+			<ul class="list">
+				for _, t := range tokens {
+					@credential(t.ID.String(), "/settings/tokens/remove", t.Title, accessName(t.ReadOnly)+", expires "+day(t.ExpiresAt)+": "+t.Koshes)
+				}
+			</ul>
+		}
+		<p><a class="button" href="/settings/tokens">Create an access token</a></p>
+	}
+}
+
+templ accessChoice(write bool) {
+	<fieldset>
+		<legend>Access</legend>
+		<label><input type="radio" name="access" value="read" checked?={ !write }/> Read-only: clone and fetch</label>
+		<label><input type="radio" name="access" value="write" checked?={ write }/> Read and write: push too, where your role allows it</label>
+	</fieldset>
+}
+
+templ keyPage(u *auth.User, f keyForm) {
+	@layout("Add an SSH key · koshpal", u) {
+		<h1>Add an SSH key</h1>
+		@problem(f.Problem)
+		<form method="post" action="/settings/keys" class="stack">
+			<label>Public key <textarea name="key" rows="4" required spellcheck="false" placeholder="ssh-ed25519 AAAA...">{ f.Key }</textarea></label>
+			<label>Title <input name="title" value={ f.Title } maxlength="100" placeholder="Taken from the key's comment if empty"/></label>
+			@accessChoice(f.Write)
+			<button class="primary">Add key</button>
+		</form>
+	}
+}
+
+templ tokenPage(u *auth.User, f tokenForm) {
+	@layout("Create an access token · koshpal", u) {
+		<h1>Create an access token</h1>
+		@problem(f.Problem)
+		if len(f.Koshes) == 0 {
+			<p>A token covers koshes you choose, and you have none yet. <a href="/new">Create one first.</a></p>
+		} else {
+			<form method="post" action="/settings/tokens" class="stack">
+				<label>Title <input name="title" value={ f.Title } required maxlength="100"/></label>
+				<label>Days until it expires (90 at most) <input type="number" name="days" value={ strconv.Itoa(f.Days) } min="1" max="90" required/></label>
+				@accessChoice(f.Write)
+				<fieldset>
+					<legend>Koshes</legend>
+					for _, k := range f.Koshes {
+						<label><input type="checkbox" name="kosh" value={ k.ID.String() } checked?={ slices.Contains(f.Chosen, k.ID) }/> { k.OwnerName }/{ k.Name }</label>
+					}
+				</fieldset>
+				<button class="primary">Create token</button>
+			</form>
+		}
+	}
+}
+
+templ tokenCreatedPage(u *auth.User, token string) {
+	@layout("Access token · koshpal", u) {
+		<h1>Your new access token</h1>
+		<p>Copy it now. koshpal stores only a hash and cannot show it again.</p>
+		<pre class="notice">{ token }</pre>
+		<p><a href="/settings">Back to settings</a></p>
 	}
 }
 

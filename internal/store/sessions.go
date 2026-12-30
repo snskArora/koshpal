@@ -55,11 +55,15 @@ func (s *Store) Cleanup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	tokens, err := s.q.DeleteExpiredTokens(ctx)
+	if err != nil {
+		return err
+	}
 	events, err := s.q.DeleteAuditEventsBefore(ctx, time.Now().AddDate(0, -auditMonths, 0))
 	if err != nil {
 		return err
 	}
-	slog.Info("cleanup", "sessions", sessions, "audit_events", events)
+	slog.Info("cleanup", "sessions", sessions, "tokens", tokens, "audit_events", events)
 	return nil
 }
 

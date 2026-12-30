@@ -2,7 +2,7 @@
 
 Keeper of the treasury: a featherweight self-hosted git forge. A repo is a **kosh**, the server is **koshpal**, the CLI is **kosh**.
 
-Status: M1 in progress. Sign-in, koshes and members work; push and clone do not yet.
+Status: M1 in progress. Sign-in, koshes, members, SSH keys and access tokens work; push and clone do not yet.
 
 ## Run
 

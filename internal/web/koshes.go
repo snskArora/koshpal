@@ -30,13 +30,42 @@ func (h koshes) routes(r chi.Router) {
 	r.Get("/", h.home)
 	r.Get("/new", signedIn(h.newForm))
 	r.Post("/new", signedIn(h.create))
+
+	r.Get("/settings", signedIn(h.account))
+	r.Get("/settings/keys", fresh(h.keyForm))
+	r.Post("/settings/keys", fresh(h.addKey))
+	r.Post("/settings/keys/remove", signedIn(h.removeCredential("key.remove", func(r *http.Request, id uuid.UUID) (string, error) {
+		return h.store.RemoveSSHKey(r.Context(), id, user(r).ID)
+	})))
+	r.Get("/settings/tokens", fresh(h.tokenForm))
+	r.Post("/settings/tokens", fresh(h.addToken))
+	r.Post("/settings/tokens/remove", signedIn(h.removeCredential("token.revoke", func(r *http.Request, id uuid.UUID) (string, error) {
+		return h.store.RemoveToken(r.Context(), id, user(r).ID)
+	})))
+	r.Post("/settings/transfers", signedIn(h.answerTransfer))
+
+	r.Get("/admin", siteAdmin(h.adminList))
+	r.Get("/admin/delete/{id}", siteAdmin(fresh(h.adminDelete)))
+	r.Post("/admin/delete/{id}", siteAdmin(fresh(h.adminDelete)))
+
 	r.Get("/{owner}", h.owner)
 	r.Get("/{owner}/{kosh}", h.with(access.ContentRead, h.show))
 	r.Get("/{owner}/{kosh}/settings", h.with(access.Settings, h.settings))
 	r.Post("/{owner}/{kosh}/settings", h.with(access.Settings, h.update))
+	r.Post("/{owner}/{kosh}/rename", h.with(access.Settings, h.rename))
 	r.Post("/{owner}/{kosh}/members", h.with(access.Members, h.setMember))
 	r.Post("/{owner}/{kosh}/members/remove", h.with(access.Members, h.removeMember))
-	r.Post("/{owner}/{kosh}/delete", h.with(access.Delete, h.delete))
+	r.Get("/{owner}/{kosh}/transfer", h.with(access.Transfer, h.freshly(h.transferForm)))
+	r.Post("/{owner}/{kosh}/transfer", h.with(access.Transfer, h.freshly(h.transfer)))
+	r.Post("/{owner}/{kosh}/transfer/cancel", h.with(access.Transfer, h.cancelTransfer))
+	r.Get("/{owner}/{kosh}/delete", h.with(access.Delete, h.freshly(h.deleteForm)))
+	r.Post("/{owner}/{kosh}/delete", h.with(access.Delete, h.freshly(h.delete)))
+}
+
+func (h koshes) freshly(next koshHandler) koshHandler {
+	return func(w http.ResponseWriter, r *http.Request, k store.Kosh) {
+		fresh(func(w http.ResponseWriter, r *http.Request) { next(w, r, k) })(w, r)
+	}
 }
 
 func viewer(r *http.Request) uuid.UUID {
@@ -113,9 +142,12 @@ func koshPath(owner, name string) string { return "/" + owner + "/" + name }
 
 func (h koshes) home(w http.ResponseWriter, r *http.Request) {
 	var list []store.KoshSummary
+	var offers []store.Transfer
 	var err error
 	if u := user(r); u != nil {
-		list, err = h.store.KoshesOfUser(r.Context(), u.ID)
+		if offers, err = h.store.TransfersTo(r.Context(), u.ID); err == nil {
+			list, err = h.store.KoshesOfUser(r.Context(), u.ID)
+		}
 	} else {
 		list, err = h.store.PublicKoshes(r.Context())
 	}
@@ -123,7 +155,7 @@ func (h koshes) home(w http.ResponseWriter, r *http.Request) {
 		broken(w, r, "list koshes", err)
 		return
 	}
-	render(w, r, http.StatusOK, homePage(user(r), list))
+	render(w, r, http.StatusOK, homePage(user(r), list, offers))
 }
 
 func (h koshes) owner(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +230,29 @@ func (h koshes) renderSettings(w http.ResponseWriter, r *http.Request, status in
 		broken(w, r, "list members", err)
 		return
 	}
-	render(w, r, status, settingsPage(user(r), k, members, problem))
+	pending, err := h.store.PendingTransfer(r.Context(), k.ID)
+	if err != nil {
+		broken(w, r, "load transfer", err)
+		return
+	}
+	render(w, r, status, settingsPage(user(r), k, members, pending, problem))
+}
+
+func (h koshes) rename(w http.ResponseWriter, r *http.Request, k store.Kosh) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if name != k.Name {
+		err := h.store.RenameKosh(r.Context(), k.ID, name)
+		if errors.Is(err, store.ErrKoshExists) || errors.Is(err, store.ErrKoshInvalid) {
+			h.renderSettings(w, r, http.StatusUnprocessableEntity, k, err.Error())
+			return
+		}
+		if err != nil {
+			broken(w, r, "rename kosh", err)
+			return
+		}
+		h.audit(r.Context(), user(r), "kosh.rename", k.OwnerName+"/"+k.Name, "to "+name)
+	}
+	http.Redirect(w, r, koshPath(k.OwnerName, name)+"/settings", http.StatusSeeOther)
 }
 
 func (h koshes) update(w http.ResponseWriter, r *http.Request, k store.Kosh) {
@@ -238,27 +292,34 @@ func (h koshes) person(ctx context.Context, name string) (store.User, error) {
 	return h.store.EnsurePerson(ctx, h.issuer, p.Sub, p.Username)
 }
 
+// findPerson reads the username field. A problem is a text for the person filling in the form.
+func (h koshes) findPerson(r *http.Request) (p store.User, status int, problem string) {
+	name := strings.TrimSpace(r.PostFormValue("username"))
+	p, err := h.person(r.Context(), name)
+	switch {
+	case err == nil:
+		return p, http.StatusOK, ""
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, directory.ErrUnknown):
+		return p, http.StatusUnprocessableEntity, "nobody is called " + name
+	case errors.Is(err, errNoAccess), errors.Is(err, store.ErrNameTaken), errors.Is(err, store.ErrNameReserved):
+		return p, http.StatusUnprocessableEntity, err.Error()
+	case errors.Is(err, directory.ErrUnavailable):
+		slog.Error("find person", "err", err)
+		return p, http.StatusBadGateway, "the sign-in service could not be asked about this person, try again later"
+	}
+	slog.Error("find person", "err", err)
+	return p, http.StatusInternalServerError, "koshpal could not look up this person, try again later"
+}
+
 func (h koshes) setMember(w http.ResponseWriter, r *http.Request, k store.Kosh) {
 	role := access.Role(r.PostFormValue("role"))
 	if !role.Valid() {
 		h.renderSettings(w, r, http.StatusUnprocessableEntity, k, "choose a role")
 		return
 	}
-	name := strings.TrimSpace(r.PostFormValue("username"))
-	p, err := h.person(r.Context(), name)
-	switch {
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, directory.ErrUnknown):
-		h.renderSettings(w, r, http.StatusUnprocessableEntity, k, "nobody is called "+name)
-		return
-	case errors.Is(err, directory.ErrUnavailable):
-		slog.Error("find person", "err", err)
-		h.renderSettings(w, r, http.StatusBadGateway, k, "the sign-in service could not be asked about this person, try again later")
-		return
-	case errors.Is(err, errNoAccess), errors.Is(err, store.ErrNameTaken), errors.Is(err, store.ErrNameReserved):
-		h.renderSettings(w, r, http.StatusUnprocessableEntity, k, err.Error())
-		return
-	case err != nil:
-		broken(w, r, "find person", err)
+	p, status, problem := h.findPerson(r)
+	if problem != "" {
+		h.renderSettings(w, r, status, k, problem)
 		return
 	}
 	if p.ID == k.OwnerID {
@@ -296,20 +357,113 @@ func (h koshes) removeMember(w http.ResponseWriter, r *http.Request, k store.Kos
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-func (h koshes) delete(w http.ResponseWriter, r *http.Request, k store.Kosh) {
-	if r.PostFormValue("confirm") != k.OwnerName+"/"+k.Name {
-		h.renderSettings(w, r, http.StatusUnprocessableEntity, k, "type the full name to delete this kosh")
+func (h koshes) transferForm(w http.ResponseWriter, r *http.Request, k store.Kosh) {
+	render(w, r, http.StatusOK, transferPage(user(r), k, ""))
+}
+
+func (h koshes) transfer(w http.ResponseWriter, r *http.Request, k store.Kosh) {
+	p, status, problem := h.findPerson(r)
+	if problem == "" && p.ID == k.OwnerID {
+		status, problem = http.StatusUnprocessableEntity, "this person already owns the kosh"
+	}
+	if problem != "" {
+		render(w, r, status, transferPage(user(r), k, problem))
 		return
 	}
-	if err := h.store.DeleteKosh(r.Context(), k.ID); err != nil {
+	if err := h.store.OfferTransfer(r.Context(), k.ID, p.ID); err != nil {
+		broken(w, r, "offer transfer", err)
+		return
+	}
+	h.audit(r.Context(), user(r), "kosh.transfer.offer", k.OwnerName+"/"+k.Name, "to "+p.Name)
+	http.Redirect(w, r, koshPath(k.OwnerName, k.Name)+"/settings", http.StatusSeeOther)
+}
+
+func (h koshes) cancelTransfer(w http.ResponseWriter, r *http.Request, k store.Kosh) {
+	if err := h.store.CancelTransfer(r.Context(), k.ID); err != nil {
+		broken(w, r, "cancel transfer", err)
+		return
+	}
+	h.audit(r.Context(), user(r), "kosh.transfer.cancel", k.OwnerName+"/"+k.Name, "")
+	http.Redirect(w, r, koshPath(k.OwnerName, k.Name)+"/settings", http.StatusSeeOther)
+}
+
+func (h koshes) answerTransfer(w http.ResponseWriter, r *http.Request) {
+	u := user(r)
+	id, err := uuid.Parse(r.PostFormValue("kosh"))
+	if err != nil {
+		notFound(w, r)
+		return
+	}
+	k, err := h.store.KoshSummary(r.Context(), id)
+	action := "kosh.transfer.decline"
+	if err == nil {
+		if r.PostFormValue("answer") == "accept" {
+			action, err = "kosh.transfer.accept", h.store.AcceptTransfer(r.Context(), id, u.ID)
+		} else {
+			err = h.store.DeclineTransfer(r.Context(), id, u.ID)
+		}
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		notFound(w, r)
+		return
+	}
+	if errors.Is(err, store.ErrKoshExists) {
+		Message(w, r, http.StatusConflict, "You already have a kosh with this name", "Rename your own "+k.Name+" first, then accept the transfer.")
+		return
+	}
+	if err != nil {
+		broken(w, r, "answer transfer", err)
+		return
+	}
+	h.audit(r.Context(), u, action, k.OwnerName+"/"+k.Name, "")
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (h koshes) deleteForm(w http.ResponseWriter, r *http.Request, k store.Kosh) {
+	render(w, r, http.StatusOK, deletePage(user(r), k.OwnerName+"/"+k.Name, r.URL.Path, ""))
+}
+
+func (h koshes) delete(w http.ResponseWriter, r *http.Request, k store.Kosh) {
+	h.remove(w, r, k.ID, k.OwnerName+"/"+k.Name, "", "/"+k.OwnerName)
+}
+
+func (h koshes) adminDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		notFound(w, r)
+		return
+	}
+	k, err := h.store.KoshSummary(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		notFound(w, r)
+		return
+	}
+	if err != nil {
+		broken(w, r, "load kosh", err)
+		return
+	}
+	full := k.OwnerName + "/" + k.Name
+	if r.Method == http.MethodGet {
+		render(w, r, http.StatusOK, deletePage(user(r), full, r.URL.Path, ""))
+		return
+	}
+	h.remove(w, r, k.ID, full, "as site admin", "/admin")
+}
+
+func (h koshes) remove(w http.ResponseWriter, r *http.Request, id uuid.UUID, full, detail, next string) {
+	if r.PostFormValue("confirm") != full {
+		render(w, r, http.StatusUnprocessableEntity, deletePage(user(r), full, r.URL.Path, "type the full name to delete this kosh"))
+		return
+	}
+	if err := h.store.DeleteKosh(r.Context(), id); err != nil {
 		broken(w, r, "delete kosh", err)
 		return
 	}
-	if err := h.repos.Remove(k.ID); err != nil {
-		slog.Error("the kosh is gone but its repository is still on disk", "id", k.ID, "err", err)
+	if err := h.repos.Remove(id); err != nil {
+		slog.Error("the kosh is gone but its repository is still on disk", "id", id, "err", err)
 	}
-	h.audit(r.Context(), user(r), "kosh.delete", k.OwnerName+"/"+k.Name, "")
-	http.Redirect(w, r, "/"+k.OwnerName, http.StatusSeeOther)
+	h.audit(r.Context(), user(r), "kosh.delete", full, detail)
+	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 func (h koshes) audit(ctx context.Context, u *auth.User, action, target, detail string) {

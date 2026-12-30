@@ -41,11 +41,15 @@ All configuration is by environment variable.
 - URLs are `/<username>/<kosh>`.
 - Public koshes are readable by anyone. Private koshes are visible to every member, whatever their role.
 - Roles on a kosh, stored in koshpal: reader; writer (push); maintainer (push and `.raaz`); admin (everything, including settings, members, delete and transfer). A role is a set of individual permissions; the owner counts as admin.
-- The OIDC provider decides only who may log in and who is a site admin, through groups. Site admins get no access to other people's koshes, and their rights will never apply to SSH keys or access tokens.
+- The OIDC provider decides only who may log in and who is a site admin, through groups. Site admins can list and delete any kosh but not read it, and their rights will never apply to SSH keys or access tokens.
 - People are identified by the provider's issuer and `sub`. The username comes from `preferred_username` and follows changes there; an old name keeps leading to its owner and nobody else can take it. Usernames that clash with koshpal's own routes, such as `api`, cannot sign in.
 - Sessions last at most 24 hours and are re-checked at the provider at least every 5 minutes. Signing out ends the whole single sign-on session.
 - A kosh someone may not read answers exactly like one that does not exist.
-- Sign-ins and sign-outs, and changes to koshes and members, are written to an audit table and kept 3 months.
+- Deleting or transferring a kosh, adding an SSH key and creating an access token need a sign-in from the last 10 minutes.
+- Old links to a renamed or transferred kosh redirect until its former owner uses the old name again. A transfer happens only when the recipient accepts, and the previous owner stays on as a writer.
+- SSH keys: Ed25519 (hardware-backed ones too) or RSA from 3072 bits, optionally read-only.
+- Access tokens cover a chosen list of koshes, are read-only unless asked otherwise and expire after at most 90 days. A key or token never does more than its user's current role allows.
+- Sign-ins and sign-outs, and changes to koshes, members, keys and tokens, are written to an audit table and kept 3 months.
 
 ## Roadmap
 
@@ -58,7 +62,7 @@ All configuration is by environment variable.
 | M4 | `kosh` CLI: login, create/list/clone, keys and tokens, mirror status, `.raaz` |
 | Later | Branches, tags and compare, search, releases, issues, pull requests, webhooks and CI, LFS (v2), web editing, organisations |
 
-Within M1, sign-in, koshes and members are built. Keys and tokens, then push and clone follow.
+Within M1, sign-in, koshes, members, SSH keys and access tokens are built. Bot users, push and clone follow.
 
 ## Endpoints
 
@@ -68,6 +72,8 @@ Within M1, sign-in, koshes and members are built. Keys and tokens, then push and
 | `/readyz` | 204 when Postgres answers, 503 otherwise |
 | `/login`, `/oauth2/callback`, `POST /logout` | Sign-in and sign-out |
 | `/new`, `/<owner>`, `/<owner>/<kosh>`, `/<owner>/<kosh>/settings` | Create a kosh, list an owner's koshes, view one, change it and its members |
+| `/settings` | Your SSH keys and access tokens |
+| `/admin` | All koshes, for site admins |
 | `/api/v1/user` | The current user as JSON, 401 when signed out |
 
 ## Database
@@ -76,7 +82,7 @@ Postgres. The schema is a set of numbered SQL migrations embedded in the binary 
 
 ## Administration
 
-`koshpal admin relink-user <username> <new sub>` moves a user, with their koshes and memberships, to a new identity at the provider. Use it when an account was deleted there and created again: it has a new `sub`, and koshpal refuses it because the username belongs to the old one. The command needs the server's environment (run it inside the pod), checks the new identity through the account lookup when that is configured, and ends the user's sessions.
+`koshpal admin relink-user <username> <new sub>` moves a user, with their koshes and memberships, to a new identity at the provider. Use it when an account was deleted there and created again: it has a new `sub`, and koshpal refuses it because the username belongs to the old one. The command needs the server's environment (run it inside the pod), checks the new identity through the account lookup when that is configured, ends the user's sessions and deletes their SSH keys and access tokens.
 
 ## Development
 

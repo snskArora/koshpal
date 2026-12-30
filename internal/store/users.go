@@ -130,7 +130,8 @@ func (s *Store) EnsurePerson(ctx context.Context, issuer, subject, username stri
 	return out, err
 }
 
-// RelinkUser gives an existing user a new identity and ends their sessions.
+// RelinkUser gives an existing user a new identity. Everything that opened the old one is removed:
+// a re-created account often follows a takeover, and the intruder may have added keys.
 func (s *Store) RelinkUser(ctx context.Context, name, issuer, subject string) (User, error) {
 	var out User
 	err := s.inTx(ctx, func(q *db.Queries) error {
@@ -150,7 +151,7 @@ func (s *Store) RelinkUser(ctx context.Context, name, issuer, subject string) (U
 		if _, err := q.RelinkUser(ctx, db.RelinkUserParams{ID: u.ID, Issuer: issuer, Subject: subject}); err != nil {
 			return err
 		}
-		if err := q.DeleteSessionsOfUser(ctx, u.ID); err != nil {
+		if err := errors.Join(q.DeleteSessionsOfUser(ctx, u.ID), q.RemoveAllSSHKeys(ctx, u.ID), q.RemoveAllTokens(ctx, u.ID)); err != nil {
 			return err
 		}
 		return q.AddAuditEvent(ctx, db.AddAuditEventParams{ActorName: "koshpal admin", Action: "user.relink", Target: u.Name, Detail: "new sub " + subject})

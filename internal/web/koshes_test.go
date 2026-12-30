@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -30,6 +31,7 @@ type site struct {
 	id   string
 	dir  map[string]directory.Person
 	down bool
+	age  time.Duration
 }
 
 func newSite(t *testing.T, withDirectory bool) *site {
@@ -58,7 +60,7 @@ func newSite(t *testing.T, withDirectory bool) *site {
 				if err != nil {
 					t.Error(err)
 				}
-				r = r.WithContext(auth.WithUser(r.Context(), auth.User{ID: u.ID, Name: u.Name, SiteAdmin: strings.HasPrefix(name, "root")}))
+				r = r.WithContext(auth.WithUser(r.Context(), auth.User{ID: u.ID, Name: u.Name, SiteAdmin: strings.HasPrefix(name, "root"), AuthTime: time.Now().Add(-s.age)}))
 			}
 			next.ServeHTTP(w, r)
 		})

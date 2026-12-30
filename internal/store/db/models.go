@@ -11,6 +11,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccessToken struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	Title      string
+	Hash       []byte
+	ReadOnly   bool
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	LastUsedAt pgtype.Timestamptz
+}
+
+type AccessTokenKosh struct {
+	TokenID uuid.UUID
+	KoshID  uuid.UUID
+}
+
 type AuditEvent struct {
 	ID        int64
 	At        time.Time
@@ -38,6 +54,18 @@ type KoshMember struct {
 	AddedAt time.Time
 }
 
+type KoshRedirect struct {
+	OwnerID uuid.UUID
+	Name    string
+	KoshID  uuid.UUID
+}
+
+type KoshTransfer struct {
+	KoshID    uuid.UUID
+	ToUser    uuid.UUID
+	CreatedAt time.Time
+}
+
 type Owner struct {
 	ID        uuid.UUID
 	Kind      string
@@ -59,6 +87,17 @@ type Session struct {
 	AuthTime     time.Time
 	RefreshToken []byte
 	IDToken      []byte
+}
+
+type SshKey struct {
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Title       string
+	PublicKey   string
+	Fingerprint string
+	ReadOnly    bool
+	CreatedAt   time.Time
+	LastUsedAt  pgtype.Timestamptz
 }
 
 type User struct {

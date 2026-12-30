@@ -46,6 +46,6 @@ func admin(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s now belongs to %s. Their sessions are ended.\n", u.Name, sub)
+	fmt.Printf("%s now belongs to %s. Their sessions are ended, and their SSH keys and access tokens removed.\n", u.Name, sub)
 	return nil
 }

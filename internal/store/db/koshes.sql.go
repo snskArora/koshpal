@@ -12,6 +12,35 @@ import (
 	"github.com/google/uuid"
 )
 
+const addRedirect = `-- name: AddRedirect :exec
+insert into kosh_redirects (owner_id, name, kosh_id)
+values ($1, lower($2), $3)
+on conflict (owner_id, name) do update set kosh_id = excluded.kosh_id
+`
+
+type AddRedirectParams struct {
+	OwnerID uuid.UUID
+	Name    string
+	KoshID  uuid.UUID
+}
+
+func (q *Queries) AddRedirect(ctx context.Context, arg AddRedirectParams) error {
+	_, err := q.db.Exec(ctx, addRedirect, arg.OwnerID, arg.Name, arg.KoshID)
+	return err
+}
+
+const cancelTransfer = `-- name: CancelTransfer :execrows
+delete from kosh_transfers where kosh_id = $1
+`
+
+func (q *Queries) CancelTransfer(ctx context.Context, koshID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelTransfer, koshID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createKosh = `-- name: CreateKosh :one
 insert into koshes (owner_id, name, description, private)
 values ($1, $2, $3, $4)
@@ -46,20 +75,36 @@ func (q *Queries) DeleteKosh(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const dropRedirect = `-- name: DropRedirect :exec
+delete from kosh_redirects where owner_id = $1 and name = lower($2)
+`
+
+type DropRedirectParams struct {
+	OwnerID uuid.UUID
+	Name    string
+}
+
+func (q *Queries) DropRedirect(ctx context.Context, arg DropRedirectParams) error {
+	_, err := q.db.Exec(ctx, dropRedirect, arg.OwnerID, arg.Name)
+	return err
+}
+
 const getKosh = `-- name: GetKosh :one
 select k.id, k.owner_id, o.name as owner_name, k.name, k.description, k.private, k.default_branch, k.created_at,
        coalesce(m.role, '')::text as role
 from owner_names n
-join koshes k on k.owner_id = n.owner_id
+join koshes k on k.id = coalesce(
+    (select c.id from koshes c where c.owner_id = n.owner_id and lower(c.name) = lower($1)),
+    (select r.kosh_id from kosh_redirects r where r.owner_id = n.owner_id and r.name = lower($1)))
 join owners o on o.id = k.owner_id
-left join kosh_members m on m.kosh_id = k.id and m.user_id = $1
-where n.name = lower($2) and lower(k.name) = lower($3)
+left join kosh_members m on m.kosh_id = k.id and m.user_id = $2
+where n.name = lower($3)
 `
 
 type GetKoshParams struct {
+	Name   string
 	Viewer uuid.UUID
 	Owner  string
-	Name   string
 }
 
 type GetKoshRow struct {
@@ -75,7 +120,7 @@ type GetKoshRow struct {
 }
 
 func (q *Queries) GetKosh(ctx context.Context, arg GetKoshParams) (GetKoshRow, error) {
-	row := q.db.QueryRow(ctx, getKosh, arg.Viewer, arg.Owner, arg.Name)
+	row := q.db.QueryRow(ctx, getKosh, arg.Name, arg.Viewer, arg.Owner)
 	var i GetKoshRow
 	err := row.Scan(
 		&i.ID,
@@ -91,8 +136,88 @@ func (q *Queries) GetKosh(ctx context.Context, arg GetKoshParams) (GetKoshRow, e
 	return i, err
 }
 
+const getKoshSummary = `-- name: GetKoshSummary :one
+select k.id, o.name as owner_name, k.name, k.description, k.private
+from koshes k
+join owners o on o.id = k.owner_id
+where k.id = $1
+`
+
+type GetKoshSummaryRow struct {
+	ID          uuid.UUID
+	OwnerName   string
+	Name        string
+	Description string
+	Private     bool
+}
+
+func (q *Queries) GetKoshSummary(ctx context.Context, id uuid.UUID) (GetKoshSummaryRow, error) {
+	row := q.db.QueryRow(ctx, getKoshSummary, id)
+	var i GetKoshSummaryRow
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerName,
+		&i.Name,
+		&i.Description,
+		&i.Private,
+	)
+	return i, err
+}
+
+const getTransfer = `-- name: GetTransfer :one
+select o.name from kosh_transfers t join owners o on o.id = t.to_user where t.kosh_id = $1
+`
+
+func (q *Queries) GetTransfer(ctx context.Context, koshID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getTransfer, koshID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
+const listAllKoshes = `-- name: ListAllKoshes :many
+select k.id, o.name as owner_name, k.name, k.description, k.private
+from koshes k
+join owners o on o.id = k.owner_id
+order by lower(o.name), lower(k.name)
+`
+
+type ListAllKoshesRow struct {
+	ID          uuid.UUID
+	OwnerName   string
+	Name        string
+	Description string
+	Private     bool
+}
+
+func (q *Queries) ListAllKoshes(ctx context.Context) ([]ListAllKoshesRow, error) {
+	rows, err := q.db.Query(ctx, listAllKoshes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllKoshesRow
+	for rows.Next() {
+		var i ListAllKoshesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerName,
+			&i.Name,
+			&i.Description,
+			&i.Private,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKoshesOfOwner = `-- name: ListKoshesOfOwner :many
-select o.name as owner_name, k.name, k.description, k.private
+select k.id, o.name as owner_name, k.name, k.description, k.private
 from koshes k
 join owners o on o.id = k.owner_id
 where k.owner_id = $1
@@ -107,6 +232,7 @@ type ListKoshesOfOwnerParams struct {
 }
 
 type ListKoshesOfOwnerRow struct {
+	ID          uuid.UUID
 	OwnerName   string
 	Name        string
 	Description string
@@ -123,6 +249,7 @@ func (q *Queries) ListKoshesOfOwner(ctx context.Context, arg ListKoshesOfOwnerPa
 	for rows.Next() {
 		var i ListKoshesOfOwnerRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.OwnerName,
 			&i.Name,
 			&i.Description,
@@ -139,7 +266,7 @@ func (q *Queries) ListKoshesOfOwner(ctx context.Context, arg ListKoshesOfOwnerPa
 }
 
 const listKoshesOfUser = `-- name: ListKoshesOfUser :many
-select o.name as owner_name, k.name, k.description, k.private
+select k.id, o.name as owner_name, k.name, k.description, k.private
 from koshes k
 join owners o on o.id = k.owner_id
 where k.owner_id = $1
@@ -148,6 +275,7 @@ order by lower(o.name), lower(k.name)
 `
 
 type ListKoshesOfUserRow struct {
+	ID          uuid.UUID
 	OwnerName   string
 	Name        string
 	Description string
@@ -164,6 +292,7 @@ func (q *Queries) ListKoshesOfUser(ctx context.Context, userID uuid.UUID) ([]Lis
 	for rows.Next() {
 		var i ListKoshesOfUserRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.OwnerName,
 			&i.Name,
 			&i.Description,
@@ -214,7 +343,7 @@ func (q *Queries) ListMembers(ctx context.Context, koshID uuid.UUID) ([]ListMemb
 }
 
 const listPublicKoshes = `-- name: ListPublicKoshes :many
-select o.name as owner_name, k.name, k.description, k.private
+select k.id, o.name as owner_name, k.name, k.description, k.private
 from koshes k
 join owners o on o.id = k.owner_id
 where not k.private
@@ -222,6 +351,7 @@ order by lower(o.name), lower(k.name)
 `
 
 type ListPublicKoshesRow struct {
+	ID          uuid.UUID
 	OwnerName   string
 	Name        string
 	Description string
@@ -238,6 +368,7 @@ func (q *Queries) ListPublicKoshes(ctx context.Context) ([]ListPublicKoshesRow, 
 	for rows.Next() {
 		var i ListPublicKoshesRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.OwnerName,
 			&i.Name,
 			&i.Description,
@@ -251,6 +382,88 @@ func (q *Queries) ListPublicKoshes(ctx context.Context) ([]ListPublicKoshesRow, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const listTransfersTo = `-- name: ListTransfersTo :many
+select t.kosh_id, o.name as owner_name, k.name
+from kosh_transfers t
+join koshes k on k.id = t.kosh_id
+join owners o on o.id = k.owner_id
+where t.to_user = $1
+order by t.created_at
+`
+
+type ListTransfersToRow struct {
+	KoshID    uuid.UUID
+	OwnerName string
+	Name      string
+}
+
+func (q *Queries) ListTransfersTo(ctx context.Context, userID uuid.UUID) ([]ListTransfersToRow, error) {
+	rows, err := q.db.Query(ctx, listTransfersTo, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTransfersToRow
+	for rows.Next() {
+		var i ListTransfersToRow
+		if err := rows.Scan(&i.KoshID, &i.OwnerName, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockKosh = `-- name: LockKosh :one
+select owner_id, name from koshes where id = $1 for update
+`
+
+type LockKoshRow struct {
+	OwnerID uuid.UUID
+	Name    string
+}
+
+func (q *Queries) LockKosh(ctx context.Context, id uuid.UUID) (LockKoshRow, error) {
+	row := q.db.QueryRow(ctx, lockKosh, id)
+	var i LockKoshRow
+	err := row.Scan(&i.OwnerID, &i.Name)
+	return i, err
+}
+
+const moveKosh = `-- name: MoveKosh :exec
+update koshes set owner_id = $1, name = $2 where id = $3
+`
+
+type MoveKoshParams struct {
+	OwnerID uuid.UUID
+	Name    string
+	ID      uuid.UUID
+}
+
+func (q *Queries) MoveKosh(ctx context.Context, arg MoveKoshParams) error {
+	_, err := q.db.Exec(ctx, moveKosh, arg.OwnerID, arg.Name, arg.ID)
+	return err
+}
+
+const offerTransfer = `-- name: OfferTransfer :exec
+insert into kosh_transfers (kosh_id, to_user)
+values ($1, $2)
+on conflict (kosh_id) do update set to_user = excluded.to_user, created_at = now()
+`
+
+type OfferTransferParams struct {
+	KoshID uuid.UUID
+	ToUser uuid.UUID
+}
+
+func (q *Queries) OfferTransfer(ctx context.Context, arg OfferTransferParams) error {
+	_, err := q.db.Exec(ctx, offerTransfer, arg.KoshID, arg.ToUser)
+	return err
 }
 
 const removeMember = `-- name: RemoveMember :execrows
@@ -285,6 +498,23 @@ type SetMemberParams struct {
 func (q *Queries) SetMember(ctx context.Context, arg SetMemberParams) error {
 	_, err := q.db.Exec(ctx, setMember, arg.KoshID, arg.UserID, arg.Role)
 	return err
+}
+
+const takeTransfer = `-- name: TakeTransfer :execrows
+delete from kosh_transfers where kosh_id = $1 and to_user = $2
+`
+
+type TakeTransferParams struct {
+	KoshID uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) TakeTransfer(ctx context.Context, arg TakeTransferParams) (int64, error) {
+	result, err := q.db.Exec(ctx, takeTransfer, arg.KoshID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateKosh = `-- name: UpdateKosh :exec
