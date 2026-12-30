@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -11,6 +12,7 @@ type User struct {
 	ID        uuid.UUID `json:"id"`
 	Name      string    `json:"name"`
 	SiteAdmin bool      `json:"site_admin"`
+	AuthTime  time.Time `json:"-"`
 }
 
 type ctxKey struct{}
@@ -24,7 +26,7 @@ func FromContext(ctx context.Context) (User, bool) {
 	return u, ok
 }
 
-// Fixed treats every request as u. It stands in until OIDC login is built.
+// Fixed treats every request as u. It is for local development only.
 func Fixed(u User) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

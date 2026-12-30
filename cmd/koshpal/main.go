@@ -13,6 +13,7 @@ import (
 
 	"github.com/snskArora/koshpal/internal/auth"
 	"github.com/snskArora/koshpal/internal/config"
+	"github.com/snskArora/koshpal/internal/secretbox"
 	"github.com/snskArora/koshpal/internal/store"
 	"github.com/snskArora/koshpal/internal/web"
 )
@@ -58,18 +59,27 @@ func serve() error {
 	if err := st.Migrate(ctx); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
-	dev, err := st.EnsureUser(ctx, cfg.DevUser, true)
-	if err != nil {
-		return fmt.Errorf("dev user: %w", err)
+	deps := web.Deps{DB: st, Issuer: cfg.OIDC.Issuer}
+	if cfg.DevUser != "" {
+		dev, err := st.EnsureUser(ctx, cfg.DevUser, true)
+		if err != nil {
+			return fmt.Errorf("dev user: %w", err)
+		}
+		slog.Warn("dev mode: every request acts as one user, do not expose this server", "user", dev.Name)
+		deps.Auth = auth.Fixed(auth.User{ID: dev.ID, Name: dev.Name, SiteAdmin: dev.SiteAdmin})
+	} else {
+		box, err := secretbox.New(cfg.SecretKey)
+		if err != nil {
+			return fmt.Errorf("KOSHPAL_SECRET_KEY: %w", err)
+		}
+		login := auth.NewOIDC(cfg, st, box, web.Message)
+		deps.Auth, deps.Login = login.Middleware, login
 	}
-	slog.Warn("login is not built: every request acts as the dev user", "user", dev.Name)
+	go st.CleanupDaily(ctx)
 
 	srv := &http.Server{
-		Addr: cfg.Listen,
-		Handler: web.Router(web.Deps{
-			DB:   st,
-			Auth: auth.Fixed(auth.User{ID: dev.ID, Name: dev.Name, SiteAdmin: dev.SiteAdmin}),
-		}),
+		Addr:              cfg.Listen,
+		Handler:           web.Router(deps),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

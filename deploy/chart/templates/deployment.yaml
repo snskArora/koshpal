@@ -37,8 +37,29 @@ spec:
               value: /data
             - name: KOSHPAL_LOG_LEVEL
               value: {{ .Values.logLevel | quote }}
-            - name: KOSHPAL_DEV_USER
-              value: {{ .Values.devUser | quote }}
+            - name: KOSHPAL_PUBLIC_URL
+              value: {{ required "publicURL is required" .Values.publicURL | quote }}
+            - name: KOSHPAL_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "secretKey.existingSecret is required" .Values.secretKey.existingSecret }}
+                  key: {{ .Values.secretKey.key }}
+            - name: KOSHPAL_OIDC_ISSUER
+              value: {{ required "oidc.issuer is required" .Values.oidc.issuer | quote }}
+            - name: KOSHPAL_OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "oidc.existingSecret is required" .Values.oidc.existingSecret }}
+                  key: {{ .Values.oidc.clientIDKey }}
+            - name: KOSHPAL_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.oidc.existingSecret }}
+                  key: {{ .Values.oidc.clientSecretKey }}
+            - name: KOSHPAL_OIDC_LOGIN_GROUPS
+              value: {{ join "," (required "oidc.loginGroups is required" .Values.oidc.loginGroups) | quote }}
+            - name: KOSHPAL_OIDC_ADMIN_GROUPS
+              value: {{ join "," .Values.oidc.adminGroups | quote }}
             - name: KOSHPAL_DATABASE_URL
               valueFrom:
                 secretKeyRef:

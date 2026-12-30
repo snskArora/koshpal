@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 
 	"github.com/snskArora/koshpal/internal/store/db"
 )
@@ -51,7 +52,11 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 	sqldb := stdlib.OpenDBFromPool(s.pool)
 	defer sqldb.Close()
-	p, err := goose.NewProvider(goose.DialectPostgres, sqldb, sub)
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return err
+	}
+	p, err := goose.NewProvider(goose.DialectPostgres, sqldb, sub, goose.WithSessionLocker(locker))
 	if err != nil {
 		return err
 	}
@@ -67,26 +72,20 @@ func (s *Store) UserByName(ctx context.Context, name string) (db.GetUserByNameRo
 	return u, err
 }
 
+// EnsureUser is for the dev user only: it has no OIDC identity.
 func (s *Store) EnsureUser(ctx context.Context, name string, siteAdmin bool) (db.GetUserByNameRow, error) {
 	u, err := s.UserByName(ctx, name)
 	if err == nil || !errors.Is(err, ErrNotFound) {
 		return u, err
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return u, err
-	}
-	defer tx.Rollback(ctx)
-	q := s.q.WithTx(tx)
-	id, err := q.CreateOwner(ctx, db.CreateOwnerParams{Kind: "user", Name: name})
-	if err != nil {
-		return u, err
-	}
-	if err := q.CreateUser(ctx, db.CreateUserParams{ID: id, SiteAdmin: siteAdmin}); err != nil {
-		return u, err
-	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.inTx(ctx, func(q *db.Queries) error {
+		return createUser(ctx, q, name, db.CreateUserParams{SiteAdmin: siteAdmin})
+	}); err != nil {
 		return u, err
 	}
 	return s.UserByName(ctx, name)
+}
+
+func (s *Store) inTx(ctx context.Context, fn func(q *db.Queries) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return fn(s.q.WithTx(tx)) })
 }

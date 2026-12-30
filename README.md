@@ -2,7 +2,7 @@
 
 Keeper of the treasury: a featherweight self-hosted git forge. A repo is a **kosh**, the server is **koshpal**, the CLI is **kosh**.
 
-Status: M0 skeleton. No koshes yet.
+Status: M1 in progress. Sign-in works, no koshes yet.
 
 ## Run
 
@@ -14,14 +14,14 @@ make run
 curl localhost:8080/api/v1/user
 ```
 
-Login is not built yet: every request acts as one dev user, so keep it off the internet.
+`make run` uses dev mode: every request acts as one user, so keep it off the internet. For real sign-in through an OIDC provider, see the [configuration](wiki.md#configuration).
 
 ## Docs
 
 - [wiki.md](wiki.md): full documentation, configuration, roadmap
 - [store](internal/store/README.md): database, migrations, generated queries
-- [auth](internal/auth/README.md): current user and the login stand-in
-- [web](internal/web/README.md): router and API
+- [auth](internal/auth/README.md): sign-in, sessions and the current user
+- [web](internal/web/README.md): router, pages and API
 - [chart](deploy/chart/README.md): Helm chart
 
 ## Licence

@@ -12,9 +12,10 @@ build:
 
 gen:
 	.tools/sqlc generate
+	.tools/templ generate
 
 run:
-	KOSHPAL_DATABASE_URL='$(DEV_DB_URL)' go run ./cmd/koshpal serve
+	KOSHPAL_DEV_USER=dev KOSHPAL_DATABASE_URL='$(DEV_DB_URL)' go run ./cmd/koshpal serve
 
 dev-db:
 	podman run -d --rm --name koshpal-dev-db -p 127.0.0.1:54329:5432 \

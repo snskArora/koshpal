@@ -27,15 +27,23 @@ All configuration is by environment variable.
 | `KOSHPAL_DATA_DIR` | `./data` | Where bare repos are stored |
 | `KOSHPAL_DATABASE_URL` | none | Postgres connection string |
 | `KOSHPAL_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
-| `KOSHPAL_DEV_USER` | `dev` | Username every request is treated as while login is not built |
+| `KOSHPAL_DEV_USER` | none | Development only: every request acts as this user. Set either this or `KOSHPAL_OIDC_ISSUER`, never both |
+| `KOSHPAL_OIDC_ISSUER` | none | OIDC provider. The variables below are required with it, except the admin groups |
+| `KOSHPAL_OIDC_CLIENT_ID`, `KOSHPAL_OIDC_CLIENT_SECRET` | none | The client registered at the provider, with redirect address `<public URL>/oauth2/callback`, sign-out address `<public URL>/`, and scopes `openid offline_access profile` |
+| `KOSHPAL_OIDC_LOGIN_GROUPS` | none | Comma-separated groups that may sign in; `*` lets everyone in |
+| `KOSHPAL_OIDC_ADMIN_GROUPS` | none | Groups whose members are site admins |
+| `KOSHPAL_PUBLIC_URL` | none | The address people use, such as `https://koshpal.example.org` |
+| `KOSHPAL_SECRET_KEY` | none | 32 random bytes, base64 encoded, encrypting stored tokens. Losing it signs everyone out |
 
 ## Access model
 
 - URLs are `/<username>/<kosh>`.
 - Public koshes are readable by anyone. Private koshes are visible to every member, whatever their role.
-- Planned roles on a kosh, stored in koshpal: reader; maintainer (push, `.raaz`); admin (everything, including settings, members, delete and transfer). A role is a set of individual permissions.
+- Planned roles on a kosh, stored in koshpal: reader; writer (push); maintainer (push and `.raaz`); admin (everything, including settings, members, delete and transfer). A role is a set of individual permissions.
 - The OIDC provider decides only who may log in and who is a site admin, through groups.
-- Login is not built yet. Until it is, every request acts as `KOSHPAL_DEV_USER`, so the server must not be exposed to the internet.
+- People are identified by the provider's issuer and `sub`. The username comes from `preferred_username` and follows changes there; an old name keeps leading to its owner and nobody else can take it. Usernames that clash with koshpal's own routes, such as `api`, cannot sign in.
+- Sessions last at most 24 hours and are re-checked at the provider at least every 5 minutes. Signing out ends the whole single sign-on session.
+- Sign-ins, refused sign-ins, sign-outs and sessions ended by the provider are written to an audit table and kept 3 months.
 
 ## Roadmap
 
@@ -48,7 +56,7 @@ All configuration is by environment variable.
 | M4 | `kosh` CLI: login, create/list/clone, keys and tokens, mirror status, `.raaz` |
 | Later | Branches, tags and compare, search, releases, issues, pull requests, webhooks and CI, LFS (v2), web editing, organisations |
 
-Login through an OIDC provider (Ory Hydra in the reference deployment) is scheduled separately and is required before public exposure.
+Within M1, sign-in is built. Keys and tokens, koshes and members, then push and clone follow.
 
 ## Endpoints
 
@@ -56,7 +64,8 @@ Login through an OIDC provider (Ory Hydra in the reference deployment) is schedu
 |---|---|
 | `/healthz` | 204 while the process is up |
 | `/readyz` | 204 when Postgres answers, 503 otherwise |
-| `/api/v1/user` | The current user as JSON |
+| `/login`, `/oauth2/callback`, `POST /logout` | Sign-in and sign-out |
+| `/api/v1/user` | The current user as JSON, 401 when signed out |
 
 ## Database
 
@@ -64,7 +73,7 @@ Postgres. The schema is a set of numbered SQL migrations embedded in the binary 
 
 ## Development
 
-`make dev-db` starts a throwaway Postgres 18 container, `make run` starts the server against it, `make test` runs formatting, vet and tests, `make gen` regenerates the query code with the sqlc binary in `.tools/` (sqlc 1.30.0, downloaded from downloads.sqlc.dev), `make build` writes `dist/koshpal`.
+`make dev-db` starts a throwaway Postgres 18 container, `make run` starts the server against it, `make test` runs formatting, vet and tests, `make gen` regenerates the query code and page templates with the sqlc 1.30.0 and templ 0.3.1118 binaries in `.tools/` (from downloads.sqlc.dev and the templ GitHub releases), `make build` writes `dist/koshpal`.
 
 ## Deployment
 

@@ -1,0 +1,12 @@
+image:
+  tag: ci
+publicURL: https://koshpal.example.org
+database:
+  existingSecret: koshpal-db
+secretKey:
+  existingSecret: koshpal-key
+oidc:
+  issuer: https://auth.example.org
+  existingSecret: koshpal-oidc
+  loginGroups: [koshpal, admins]
+  adminGroups: [admins]

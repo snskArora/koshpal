@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; --bg: light-dark(#fff, #0f1216); --fg: light-dark(#1c2128, #e2e6eb); --line: light-dark(#d8dde3, #2b313a); --soft: light-dark(#f5f7f9, #171b21); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+header { display: flex; align-items: center; justify-content: space-between; padding: .75rem 1.25rem; background: var(--soft); border-bottom: 1px solid var(--line); }
+header form { display: flex; align-items: center; gap: .75rem; margin: 0; }
+main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.25rem; }
+a { color: inherit; }
+.brand { font-weight: 700; text-decoration: none; }
+button, .button { padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; text-decoration: none; cursor: pointer; }

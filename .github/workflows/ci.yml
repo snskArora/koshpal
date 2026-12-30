@@ -47,7 +47,7 @@ jobs:
 
       - run: make test
       - run: make build
-      - run: helm lint deploy/chart --set image.tag=ci --set database.existingSecret=ci
+      - run: helm lint deploy/chart -f deploy/chart/ci-values.yaml
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -56,11 +56,23 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
 	return err
 }
 
+const getNameHolder = `-- name: GetNameHolder :one
+select owner_id from owner_names where name = lower($1)
+`
+
+func (q *Queries) GetNameHolder(ctx context.Context, name string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getNameHolder, name)
+	var owner_id uuid.UUID
+	err := row.Scan(&owner_id)
+	return owner_id, err
+}
+
 const getUserByName = `-- name: GetUserByName :one
 select u.id, o.name, u.email, u.display_name, u.site_admin, u.created_at
-from users u
-join owners o on o.id = u.id
-where lower(o.name) = lower($1)
+from owner_names n
+join owners o on o.id = n.owner_id
+join users u on u.id = o.id
+where n.name = lower($1)
 `
 
 type GetUserByNameRow struct {
@@ -84,4 +96,84 @@ func (q *Queries) GetUserByName(ctx context.Context, name string) (GetUserByName
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getUserBySubject = `-- name: GetUserBySubject :one
+select u.id, o.name, u.email, u.display_name, u.site_admin, u.created_at
+from users u
+join owners o on o.id = u.id
+where u.oidc_issuer = $1::text and u.oidc_subject = $2::text
+`
+
+type GetUserBySubjectParams struct {
+	Issuer  string
+	Subject string
+}
+
+type GetUserBySubjectRow struct {
+	ID          uuid.UUID
+	Name        string
+	Email       string
+	DisplayName string
+	SiteAdmin   bool
+	CreatedAt   time.Time
+}
+
+func (q *Queries) GetUserBySubject(ctx context.Context, arg GetUserBySubjectParams) (GetUserBySubjectRow, error) {
+	row := q.db.QueryRow(ctx, getUserBySubject, arg.Issuer, arg.Subject)
+	var i GetUserBySubjectRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.DisplayName,
+		&i.SiteAdmin,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const renameOwner = `-- name: RenameOwner :exec
+update owners set name = $1 where id = $2
+`
+
+type RenameOwnerParams struct {
+	Name string
+	ID   uuid.UUID
+}
+
+func (q *Queries) RenameOwner(ctx context.Context, arg RenameOwnerParams) error {
+	_, err := q.db.Exec(ctx, renameOwner, arg.Name, arg.ID)
+	return err
+}
+
+const reserveOwnerName = `-- name: ReserveOwnerName :exec
+insert into owner_names (name, owner_id)
+values (lower($1), $2)
+on conflict (name) do nothing
+`
+
+type ReserveOwnerNameParams struct {
+	Name    string
+	OwnerID uuid.UUID
+}
+
+func (q *Queries) ReserveOwnerName(ctx context.Context, arg ReserveOwnerNameParams) error {
+	_, err := q.db.Exec(ctx, reserveOwnerName, arg.Name, arg.OwnerID)
+	return err
+}
+
+const updateUser = `-- name: UpdateUser :exec
+update users set display_name = $1, site_admin = $2 where id = $3
+`
+
+type UpdateUserParams struct {
+	DisplayName string
+	SiteAdmin   bool
+	ID          uuid.UUID
+}
+
+func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) error {
+	_, err := q.db.Exec(ctx, updateUser, arg.DisplayName, arg.SiteAdmin, arg.ID)
+	return err
 }

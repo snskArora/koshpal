@@ -1,0 +1,46 @@
+package web
+
+import "github.com/snskArora/koshpal/internal/auth"
+
+templ layout(title string, u *auth.User) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ title }</title>
+			<link rel="stylesheet" href="/static/style.css"/>
+		</head>
+		<body>
+			<header>
+				<a class="brand" href="/">koshpal</a>
+				if u != nil {
+					<form method="post" action="/logout">
+						<span>{ u.Name }</span>
+						<button>Sign out</button>
+					</form>
+				} else {
+					<a class="button" href="/login">Sign in</a>
+				}
+			</header>
+			<main>
+				{ children... }
+			</main>
+		</body>
+	</html>
+}
+
+templ home(u *auth.User) {
+	@layout("koshpal", u) {
+		<h1>Keeper of the treasury</h1>
+		<p>A featherweight git forge. No koshes here yet.</p>
+	}
+}
+
+templ message(u *auth.User, title, text string) {
+	@layout(title+" · koshpal", u) {
+		<h1>{ title }</h1>
+		<p>{ text }</p>
+		<p><a href="/">Back to the start page</a></p>
+	}
+}

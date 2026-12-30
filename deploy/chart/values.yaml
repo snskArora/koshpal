@@ -7,7 +7,21 @@ database:
   existingSecret: ""
   urlKey: url
 
-devUser: dev
+publicURL: ""
+
+# A Secret holding 32 random bytes, base64 encoded, that encrypts stored tokens.
+secretKey:
+  existingSecret: ""
+  key: key
+
+oidc:
+  issuer: ""
+  existingSecret: ""
+  clientIDKey: client-id
+  clientSecretKey: client-secret
+  loginGroups: []
+  adminGroups: []
+
 logLevel: info
 
 service:

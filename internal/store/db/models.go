@@ -8,13 +8,40 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type AuditEvent struct {
+	ID        int64
+	At        time.Time
+	ActorID   pgtype.UUID
+	ActorName string
+	Action    string
+	Target    string
+	Detail    string
+}
 
 type Owner struct {
 	ID        uuid.UUID
 	Kind      string
 	Name      string
 	CreatedAt time.Time
+}
+
+type OwnerName struct {
+	Name    string
+	OwnerID uuid.UUID
+}
+
+type Session struct {
+	IDHash       []byte
+	UserID       uuid.UUID
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	RefreshDue   time.Time
+	AuthTime     time.Time
+	RefreshToken []byte
+	IDToken      []byte
 }
 
 type User struct {
