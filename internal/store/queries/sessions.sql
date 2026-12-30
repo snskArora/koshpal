@@ -20,3 +20,6 @@ delete from sessions where id_hash = sqlc.arg(id_hash);
 
 -- name: DeleteExpiredSessions :execrows
 delete from sessions where expires_at <= now();
+
+-- name: DeleteSessionsOfUser :exec
+delete from sessions where user_id = sqlc.arg(user_id);

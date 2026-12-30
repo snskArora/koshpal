@@ -133,6 +133,24 @@ func (q *Queries) GetUserBySubject(ctx context.Context, arg GetUserBySubjectPara
 	return i, err
 }
 
+const relinkUser = `-- name: RelinkUser :execrows
+update users set oidc_issuer = $1::text, oidc_subject = $2::text where id = $3
+`
+
+type RelinkUserParams struct {
+	Issuer  string
+	Subject string
+	ID      uuid.UUID
+}
+
+func (q *Queries) RelinkUser(ctx context.Context, arg RelinkUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, relinkUser, arg.Issuer, arg.Subject, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const renameOwner = `-- name: RenameOwner :exec
 update owners set name = $1 where id = $2
 `

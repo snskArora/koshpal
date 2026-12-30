@@ -60,6 +60,15 @@ spec:
               value: {{ join "," (required "oidc.loginGroups is required" .Values.oidc.loginGroups) | quote }}
             - name: KOSHPAL_OIDC_ADMIN_GROUPS
               value: {{ join "," .Values.oidc.adminGroups | quote }}
+            {{- if .Values.lookup.url }}
+            - name: KOSHPAL_LOOKUP_URL
+              value: {{ .Values.lookup.url | quote }}
+            - name: KOSHPAL_LOOKUP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "lookup.existingSecret is required with lookup.url" .Values.lookup.existingSecret }}
+                  key: {{ .Values.lookup.key }}
+            {{- end }}
             - name: KOSHPAL_DATABASE_URL
               valueFrom:
                 secretKeyRef:

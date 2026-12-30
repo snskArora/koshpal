@@ -10,3 +10,6 @@ oidc:
   existingSecret: koshpal-oidc
   loginGroups: [koshpal, admins]
   adminGroups: [admins]
+lookup:
+  url: http://lookup.example.svc:3002/lookup
+  existingSecret: koshpal-lookup

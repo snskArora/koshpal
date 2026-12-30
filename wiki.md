@@ -32,6 +32,7 @@ All configuration is by environment variable.
 | `KOSHPAL_OIDC_CLIENT_ID`, `KOSHPAL_OIDC_CLIENT_SECRET` | none | The client registered at the provider, with redirect address `<public URL>/oauth2/callback`, sign-out address `<public URL>/`, and scopes `openid offline_access profile` |
 | `KOSHPAL_OIDC_LOGIN_GROUPS` | none | Comma-separated groups that may sign in; `*` lets everyone in |
 | `KOSHPAL_OIDC_ADMIN_GROUPS` | none | Groups whose members are site admins |
+| `KOSHPAL_LOOKUP_URL`, `KOSHPAL_LOOKUP_KEY` | none | Optional [account lookup](internal/directory/README.md). Without it, only people who signed in once can become members |
 | `KOSHPAL_PUBLIC_URL` | none | The address people use, such as `https://koshpal.example.org` |
 | `KOSHPAL_SECRET_KEY` | none | 32 random bytes, base64 encoded, encrypting stored tokens. Losing it signs everyone out |
 
@@ -39,11 +40,12 @@ All configuration is by environment variable.
 
 - URLs are `/<username>/<kosh>`.
 - Public koshes are readable by anyone. Private koshes are visible to every member, whatever their role.
-- Planned roles on a kosh, stored in koshpal: reader; writer (push); maintainer (push and `.raaz`); admin (everything, including settings, members, delete and transfer). A role is a set of individual permissions.
-- The OIDC provider decides only who may log in and who is a site admin, through groups.
+- Roles on a kosh, stored in koshpal: reader; writer (push); maintainer (push and `.raaz`); admin (everything, including settings, members, delete and transfer). A role is a set of individual permissions; the owner counts as admin.
+- The OIDC provider decides only who may log in and who is a site admin, through groups. Site admins get no access to other people's koshes, and their rights will never apply to SSH keys or access tokens.
 - People are identified by the provider's issuer and `sub`. The username comes from `preferred_username` and follows changes there; an old name keeps leading to its owner and nobody else can take it. Usernames that clash with koshpal's own routes, such as `api`, cannot sign in.
 - Sessions last at most 24 hours and are re-checked at the provider at least every 5 minutes. Signing out ends the whole single sign-on session.
-- Sign-ins, refused sign-ins, sign-outs and sessions ended by the provider are written to an audit table and kept 3 months.
+- A kosh someone may not read answers exactly like one that does not exist.
+- Sign-ins and sign-outs, and changes to koshes and members, are written to an audit table and kept 3 months.
 
 ## Roadmap
 
@@ -56,7 +58,7 @@ All configuration is by environment variable.
 | M4 | `kosh` CLI: login, create/list/clone, keys and tokens, mirror status, `.raaz` |
 | Later | Branches, tags and compare, search, releases, issues, pull requests, webhooks and CI, LFS (v2), web editing, organisations |
 
-Within M1, sign-in is built. Keys and tokens, koshes and members, then push and clone follow.
+Within M1, sign-in, koshes and members are built. Keys and tokens, then push and clone follow.
 
 ## Endpoints
 
@@ -65,11 +67,16 @@ Within M1, sign-in is built. Keys and tokens, koshes and members, then push and 
 | `/healthz` | 204 while the process is up |
 | `/readyz` | 204 when Postgres answers, 503 otherwise |
 | `/login`, `/oauth2/callback`, `POST /logout` | Sign-in and sign-out |
+| `/new`, `/<owner>`, `/<owner>/<kosh>`, `/<owner>/<kosh>/settings` | Create a kosh, list an owner's koshes, view one, change it and its members |
 | `/api/v1/user` | The current user as JSON, 401 when signed out |
 
 ## Database
 
 Postgres. The schema is a set of numbered SQL migrations embedded in the binary and applied at startup, so deploying a new version upgrades the database. Owners (users, and later organisations) share one name space, case-insensitive, which is what the `/<owner>/<kosh>` URLs resolve against. A user row shares its ID with its owner row.
+
+## Administration
+
+`koshpal admin relink-user <username> <new sub>` moves a user, with their koshes and memberships, to a new identity at the provider. Use it when an account was deleted there and created again: it has a new `sub`, and koshpal refuses it because the username belongs to the old one. The command needs the server's environment (run it inside the pod), checks the new identity through the account lookup when that is configured, and ends the user's sessions.
 
 ## Development
 

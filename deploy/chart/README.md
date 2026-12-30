@@ -13,4 +13,4 @@ Required values, with a full example in [ci-values.yaml](ci-values.yaml):
 | `oidc.issuer`, `oidc.existingSecret` | Provider, and a Secret with `client-id` and `client-secret` |
 | `oidc.loginGroups` | Groups that may sign in; `["*"]` lets everyone in |
 
-`oidc.adminGroups` lists the groups whose members are site admins. The dev user mode is deliberately not available through the chart.
+`oidc.adminGroups` lists the groups whose members are site admins. `lookup.url` and `lookup.existingSecret` turn on the [account lookup](../../internal/directory/README.md). The dev user mode is deliberately not available through the chart.

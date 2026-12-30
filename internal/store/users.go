@@ -110,3 +110,50 @@ func claimName(ctx context.Context, q *db.Queries, name string, owner uuid.UUID)
 	}
 	return nil
 }
+
+// EnsurePerson finds the user behind an identity, or creates one who has not signed in yet.
+// Unlike SyncUser it changes nothing about an existing user.
+func (s *Store) EnsurePerson(ctx context.Context, issuer, subject, username string) (User, error) {
+	var out User
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		key := db.GetUserBySubjectParams{Issuer: issuer, Subject: subject}
+		u, err := q.GetUserBySubject(ctx, key)
+		if errors.Is(err, pgx.ErrNoRows) {
+			if err := createUser(ctx, q, username, db.CreateUserParams{OidcIssuer: &issuer, OidcSubject: &subject}); err != nil {
+				return err
+			}
+			u, err = q.GetUserBySubject(ctx, key)
+		}
+		out = User{ID: u.ID, Name: u.Name}
+		return err
+	})
+	return out, err
+}
+
+// RelinkUser gives an existing user a new identity and ends their sessions.
+func (s *Store) RelinkUser(ctx context.Context, name, issuer, subject string) (User, error) {
+	var out User
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		u, err := q.GetUserByName(ctx, name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		out = User{ID: u.ID, Name: u.Name}
+		if _, err := q.GetUserBySubject(ctx, db.GetUserBySubjectParams{Issuer: issuer, Subject: subject}); err == nil {
+			return errors.New("this identity is already linked to a koshpal user")
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if _, err := q.RelinkUser(ctx, db.RelinkUserParams{ID: u.ID, Issuer: issuer, Subject: subject}); err != nil {
+			return err
+		}
+		if err := q.DeleteSessionsOfUser(ctx, u.ID); err != nil {
+			return err
+		}
+		return q.AddAuditEvent(ctx, db.AddAuditEventParams{ActorName: "koshpal admin", Action: "user.relink", Target: u.Name, Detail: "new sub " + subject})
+	})
+	return out, err
+}

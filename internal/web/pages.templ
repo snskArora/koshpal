@@ -1,6 +1,10 @@
 package web
 
-import "github.com/snskArora/koshpal/internal/auth"
+import (
+	"github.com/snskArora/koshpal/internal/access"
+	"github.com/snskArora/koshpal/internal/auth"
+	"github.com/snskArora/koshpal/internal/store"
+)
 
 templ layout(title string, u *auth.User) {
 	<!DOCTYPE html>
@@ -16,7 +20,8 @@ templ layout(title string, u *auth.User) {
 				<a class="brand" href="/">koshpal</a>
 				if u != nil {
 					<form method="post" action="/logout">
-						<span>{ u.Name }</span>
+						<a href="/new">New kosh</a>
+						<a href={ templ.SafeURL("/" + u.Name) }>{ u.Name }</a>
 						<button>Sign out</button>
 					</form>
 				} else {
@@ -30,10 +35,132 @@ templ layout(title string, u *auth.User) {
 	</html>
 }
 
-templ home(u *auth.User) {
+templ homePage(u *auth.User, list []store.KoshSummary) {
 	@layout("koshpal", u) {
-		<h1>Keeper of the treasury</h1>
-		<p>A featherweight git forge. No koshes here yet.</p>
+		if u == nil {
+			<h1>Public koshes</h1>
+		} else {
+			<h1>Your koshes</h1>
+		}
+		@koshList(list)
+	}
+}
+
+templ koshList(list []store.KoshSummary) {
+	if len(list) == 0 {
+		<p class="muted">No koshes here yet.</p>
+	} else {
+		<ul class="list">
+			for _, k := range list {
+				<li>
+					<a href={ templ.SafeURL(koshPath(k.OwnerName, k.Name)) }>{ k.OwnerName }/<strong>{ k.Name }</strong></a>
+					<span class="tag">{ visibility(k.Private) }</span>
+					if k.Description != "" {
+						<p class="muted">{ k.Description }</p>
+					}
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ ownerPage(u *auth.User, name, displayName string, list []store.KoshSummary) {
+	@layout(name+" · koshpal", u) {
+		<h1>{ name }</h1>
+		if displayName != "" {
+			<p class="muted">{ displayName }</p>
+		}
+		@koshList(list)
+	}
+}
+
+templ problem(text string) {
+	if text != "" {
+		<p class="problem" role="alert">{ text }</p>
+	}
+}
+
+templ newPage(u *auth.User, f newKosh) {
+	@layout("New kosh · koshpal", u) {
+		<h1>New kosh</h1>
+		@problem(f.Problem)
+		<form method="post" action="/new" class="stack">
+			<label>Name <input name="name" value={ f.Name } required maxlength="100" autocomplete="off"/></label>
+			<label>Description <input name="description" value={ f.Description } maxlength="350"/></label>
+			@visibilityChoice(!f.Public)
+			<button class="primary">Create kosh</button>
+		</form>
+	}
+}
+
+templ visibilityChoice(private bool) {
+	<fieldset>
+		<legend>Visibility</legend>
+		<label><input type="radio" name="visibility" value="private" checked?={ private }/> Private: only members</label>
+		<label><input type="radio" name="visibility" value="public" checked?={ !private }/> Public: anyone can read</label>
+	</fieldset>
+}
+
+templ koshTitle(k store.Kosh) {
+	<h1>
+		<a href={ templ.SafeURL("/" + k.OwnerName) }>{ k.OwnerName }</a>/<a href={ templ.SafeURL(koshPath(k.OwnerName, k.Name)) }>{ k.Name }</a>
+		<span class="tag">{ visibility(k.Private) }</span>
+	</h1>
+}
+
+templ koshPage(u *auth.User, k store.Kosh) {
+	@layout(k.OwnerName+"/"+k.Name+" · koshpal", u) {
+		@koshTitle(k)
+		if k.Description != "" {
+			<p>{ k.Description }</p>
+		}
+		<p class="muted">This kosh is empty.</p>
+		if k.Can(access.Settings) {
+			<p><a href={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/settings") }>Settings</a></p>
+		}
+	}
+}
+
+templ settingsPage(u *auth.User, k store.Kosh, members []store.Member, problemText string) {
+	@layout("Settings · "+k.OwnerName+"/"+k.Name, u) {
+		@koshTitle(k)
+		@problem(problemText)
+		<h2>General</h2>
+		<form method="post" action={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/settings") } class="stack">
+			<label>Description <input name="description" value={ k.Description } maxlength="350"/></label>
+			@visibilityChoice(k.Private)
+			<button>Save</button>
+		</form>
+		<h2>Members</h2>
+		<ul class="list">
+			<li>{ k.OwnerName } <span class="tag">owner</span></li>
+			for _, m := range members {
+				<li>
+					<form method="post" action={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/members/remove") } class="row">
+						<span>{ m.Name } <span class="tag">{ m.Role }</span></span>
+						<input type="hidden" name="user" value={ m.UserID.String() }/>
+						<button>Remove</button>
+					</form>
+				</li>
+			}
+		</ul>
+		<form method="post" action={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/members") } class="row">
+			<label>Username <input name="username" required autocomplete="off"/></label>
+			<label>
+				Role
+				<select name="role">
+					for _, role := range access.Roles {
+						<option>{ string(role) }</option>
+					}
+				</select>
+			</label>
+			<button>Add or change</button>
+		</form>
+		<h2>Delete</h2>
+		<form method="post" action={ templ.SafeURL(koshPath(k.OwnerName, k.Name) + "/delete") } class="stack">
+			<label><span>This cannot be undone. Type <strong>{ k.OwnerName }/{ k.Name }</strong> to confirm.</span> <input name="confirm" required autocomplete="off"/></label>
+			<button class="danger">Delete this kosh</button>
+		</form>
 	}
 }
 

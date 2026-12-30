@@ -25,6 +25,8 @@ type Config struct {
 	PublicURL   string
 	SecretKey   string
 	OIDC        OIDC
+	LookupURL   string
+	LookupKey   string
 	DevUser     string
 }
 
@@ -35,6 +37,8 @@ func FromEnv() (Config, error) {
 		DatabaseURL: os.Getenv("KOSHPAL_DATABASE_URL"),
 		PublicURL:   env("KOSHPAL_PUBLIC_URL", ""),
 		SecretKey:   env("KOSHPAL_SECRET_KEY", ""),
+		LookupURL:   env("KOSHPAL_LOOKUP_URL", ""),
+		LookupKey:   env("KOSHPAL_LOOKUP_KEY", ""),
 		DevUser:     env("KOSHPAL_DEV_USER", ""),
 		OIDC: OIDC{
 			Issuer:       env("KOSHPAL_OIDC_ISSUER", ""),
@@ -55,6 +59,9 @@ func FromEnv() (Config, error) {
 	}
 
 	var errs []error
+	if (c.LookupURL == "") != (c.LookupKey == "") {
+		errs = append(errs, errors.New("KOSHPAL_LOOKUP_URL and KOSHPAL_LOOKUP_KEY go together"))
+	}
 	for key, v := range map[string]string{
 		"KOSHPAL_PUBLIC_URL":         c.PublicURL,
 		"KOSHPAL_SECRET_KEY":         c.SecretKey,

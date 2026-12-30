@@ -2,7 +2,7 @@
 
 Keeper of the treasury: a featherweight self-hosted git forge. A repo is a **kosh**, the server is **koshpal**, the CLI is **kosh**.
 
-Status: M1 in progress. Sign-in works, no koshes yet.
+Status: M1 in progress. Sign-in, koshes and members work; push and clone do not yet.
 
 ## Run
 
@@ -22,6 +22,9 @@ curl localhost:8080/api/v1/user
 - [store](internal/store/README.md): database, migrations, generated queries
 - [auth](internal/auth/README.md): sign-in, sessions and the current user
 - [web](internal/web/README.md): router, pages and API
+- [access](internal/access/README.md): roles and permissions
+- [git](internal/git/README.md): repositories on disk
+- [directory](internal/directory/README.md): account lookup
 - [chart](deploy/chart/README.md): Helm chart
 
 ## Licence

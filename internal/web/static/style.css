@@ -1,4 +1,4 @@
-:root { color-scheme: light dark; --bg: light-dark(#fff, #0f1216); --fg: light-dark(#1c2128, #e2e6eb); --line: light-dark(#d8dde3, #2b313a); --soft: light-dark(#f5f7f9, #171b21); }
+:root { color-scheme: light dark; --bg: light-dark(#fff, #0f1216); --fg: light-dark(#1c2128, #e2e6eb); --line: light-dark(#d8dde3, #2b313a); --muted: light-dark(#5b6570, #98a2ad); --bad: light-dark(#b3261e, #ff8a80); --good: light-dark(#1f7a4d, #2e9a64); --soft: light-dark(#f5f7f9, #171b21); }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
 header { display: flex; align-items: center; justify-content: space-between; padding: .75rem 1.25rem; background: var(--soft); border-bottom: 1px solid var(--line); }
@@ -7,3 +7,17 @@ main { max-width: 60rem; margin: 0 auto; padding: 2rem 1.25rem; }
 a { color: inherit; }
 .brand { font-weight: 700; text-decoration: none; }
 button, .button { padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+button.primary { background: var(--good); border-color: var(--good); color: #fff; }
+button.danger, .problem { color: var(--bad); border-color: var(--bad); }
+h1 { font-size: 1.5rem; } h1 a { text-decoration: none; } h2 { margin-top: 2.5rem; font-size: 1.15rem; }
+.muted { color: var(--muted); }
+.problem { padding: .5rem .75rem; border: 1px solid; border-radius: 6px; }
+.tag { padding: .05rem .5rem; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: .8rem; font-weight: 400; }
+.list { padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.list li { padding: .75rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.list p { margin: .25rem 0 0; }
+.stack { display: grid; gap: 1rem; max-width: 32rem; justify-items: start; }
+.stack > label { display: grid; gap: .25rem; width: 100%; }
+.row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; }
+fieldset { display: grid; gap: .25rem; border: 1px solid var(--line); border-radius: 6px; }
+input:not([type=radio]), select { padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; max-width: 100%; }

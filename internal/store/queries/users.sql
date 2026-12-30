@@ -33,3 +33,6 @@ values (sqlc.arg(id), sqlc.narg(oidc_issuer), sqlc.narg(oidc_subject), sqlc.arg(
 
 -- name: UpdateUser :exec
 update users set display_name = sqlc.arg(display_name), site_admin = sqlc.arg(site_admin) where id = sqlc.arg(id);
+
+-- name: RelinkUser :execrows
+update users set oidc_issuer = sqlc.arg(issuer)::text, oidc_subject = sqlc.arg(subject)::text where id = sqlc.arg(id);

@@ -21,6 +21,23 @@ type AuditEvent struct {
 	Detail    string
 }
 
+type Kosh struct {
+	ID            uuid.UUID
+	OwnerID       uuid.UUID
+	Name          string
+	Description   string
+	Private       bool
+	DefaultBranch string
+	CreatedAt     time.Time
+}
+
+type KoshMember struct {
+	KoshID  uuid.UUID
+	UserID  uuid.UUID
+	Role    string
+	AddedAt time.Time
+}
+
 type Owner struct {
 	ID        uuid.UUID
 	Kind      string

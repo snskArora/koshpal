@@ -61,6 +61,15 @@ func (q *Queries) DeleteSession(ctx context.Context, idHash []byte) error {
 	return err
 }
 
+const deleteSessionsOfUser = `-- name: DeleteSessionsOfUser :exec
+delete from sessions where user_id = $1
+`
+
+func (q *Queries) DeleteSessionsOfUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteSessionsOfUser, userID)
+	return err
+}
+
 const getSession = `-- name: GetSession :one
 select s.id_hash, s.user_id, s.expires_at, s.refresh_due, s.auth_time, s.refresh_token, s.id_token,
        o.name, u.display_name, u.site_admin, u.oidc_subject

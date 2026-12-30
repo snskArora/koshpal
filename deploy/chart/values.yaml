@@ -22,6 +22,12 @@ oidc:
   loginGroups: []
   adminGroups: []
 
+# Optional account lookup of the sign-in service. Without it, only people who signed in once can become members.
+lookup:
+  url: ""
+  existingSecret: ""
+  key: key
+
 logLevel: info
 
 service:

@@ -14,6 +14,9 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/snskArora/koshpal/internal/auth"
+	"github.com/snskArora/koshpal/internal/directory"
+	"github.com/snskArora/koshpal/internal/git"
+	"github.com/snskArora/koshpal/internal/store"
 )
 
 //go:embed static
@@ -35,6 +38,10 @@ type Deps struct {
 	Auth   func(http.Handler) http.Handler
 	Login  Login
 	Issuer string
+
+	Store  *store.Store
+	Repos  *git.Repos
+	People *directory.Client // nil: only people who signed in once can become members
 }
 
 func Router(d Deps) http.Handler {
@@ -64,9 +71,7 @@ func Router(d Deps) http.Handler {
 
 	r.Group(func(r chi.Router) {
 		r.Use(d.Auth)
-		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-			render(w, r, http.StatusOK, home(user(r)))
-		})
+		koshes{store: d.Store, repos: d.Repos, people: d.People, issuer: d.Issuer}.routes(r)
 		r.Get("/api/v1/user", func(w http.ResponseWriter, r *http.Request) {
 			u := user(r)
 			if u == nil {
@@ -76,6 +81,7 @@ func Router(d Deps) http.Handler {
 			writeJSON(w, http.StatusOK, u)
 		})
 	})
+	r.NotFound(d.Auth(http.HandlerFunc(notFound)).ServeHTTP)
 	return r
 }
 
